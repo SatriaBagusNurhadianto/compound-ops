@@ -100,7 +100,7 @@ def _load_one(run_dir: Path) -> RunSummary:
     if not yaml_path.is_file():
         return RunSummary(id=run_id, dir=run_dir, unreadable=True)
     try:
-        data = yaml.safe_load(yaml_path.read_text())
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError, UnicodeDecodeError):
         return RunSummary(id=run_id, dir=run_dir, unreadable=True)
     if not isinstance(data, dict):
@@ -351,7 +351,7 @@ def read_run_yaml(run: RunSummary) -> dict | None:
     if run.dir is None or run.unreadable:
         return None
     try:
-        data = yaml.safe_load((run.dir / "run.yaml").read_text())
+        data = yaml.safe_load((run.dir / "run.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError, UnicodeDecodeError):
         return None
     return data if isinstance(data, dict) else None
@@ -364,7 +364,7 @@ def render_show(run: RunSummary) -> str:
     summary = run.dir / "summary.md" if run.dir else None
     if summary is not None and summary.is_file():
         try:
-            return f"{summary.read_text().rstrip()}\n\ndir: {run.dir}"
+            return f"{summary.read_text(encoding="utf-8").rstrip()}\n\ndir: {run.dir}"
         except (OSError, UnicodeDecodeError):
             pass  # binary or unreadable summary — fall through to basic record
     stale = ""
@@ -473,7 +473,7 @@ def render_prune_plan(plan: PrunePlan) -> str:
 def _project_name_of(project_dir: Path) -> str:
     try:
         data = yaml.safe_load(
-            (project_dir / ".ops" / "project-ops.yaml").read_text()) or {}
+            (project_dir / ".ops" / "project-ops.yaml").read_text(encoding="utf-8")) or {}
         name = data.get("project", {}).get("name")
         return name if isinstance(name, str) and name else project_dir.name
     except (OSError, yaml.YAMLError, AttributeError):

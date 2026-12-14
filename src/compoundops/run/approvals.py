@@ -51,14 +51,14 @@ class ApprovalLedger:
 
     def append(self, entry: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as fh:
+        with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
 
     def _rows(self) -> list[dict]:
         if not self.path.is_file():
             return []
         rows: list[dict] = []
-        for line in self.path.read_text().splitlines():
+        for line in self.path.read_text(encoding="utf-8").splitlines():
             try:
                 row = json.loads(line)
             except ValueError:
@@ -92,7 +92,7 @@ class ApprovalLedger:
             if key in wanted:
                 row["consumed"] = True
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("w") as fh:
+        with self.path.open("w", encoding="utf-8") as fh:
             for row in rows:
                 fh.write(json.dumps(row) + "\n")
 

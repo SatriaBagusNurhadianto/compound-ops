@@ -283,6 +283,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure") and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -466,7 +470,7 @@ def do_learn(args: argparse.Namespace, project_dir: Path) -> int:
 def manifest_project_name(project_dir: Path) -> str:
     try:
         data = yaml.safe_load(
-            (project_dir / ".ops" / "project-ops.yaml").read_text()) or {}
+            (project_dir / ".ops" / "project-ops.yaml").read_text(encoding="utf-8")) or {}
         name = data.get("project", {}).get("name")
         return name if isinstance(name, str) and name else "unknown"
     except (OSError, yaml.YAMLError, AttributeError):
@@ -718,7 +722,7 @@ def do_skill_install(args: argparse.Namespace) -> int:
                 root.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(src_dir, target,
                                 ignore=shutil.ignore_patterns("__init__.py", "__pycache__"))
-                (target / "VERSION").write_text(__version__ + "\n")
+                (target / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
                 results.append({
                     "label": label,
                     "target": str(target),

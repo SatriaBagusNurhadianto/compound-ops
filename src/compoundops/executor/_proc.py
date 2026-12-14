@@ -35,7 +35,7 @@ def run_process(
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, timeout=timeout, cwd=cwd,
-            env=run_env,
+            env=run_env, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired as exc:
         return _finish(command, argv, host, ExecStatus.timeout, None,

@@ -100,7 +100,7 @@ class ExperienceStore:
         draft.id = f"EXP-{next_n:04d}"
         path = project_dir / f"{draft.id}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_render(draft))
+        path.write_text(_render(draft), encoding="utf-8")
         draft.path = path
         self.experiences.append(draft)
         return draft
@@ -149,7 +149,7 @@ class ExperienceStore:
         promoted.source_id = exp.id
         promoted.promoted_at = date.today().isoformat()
         promoted.path = target_dir / f"{promoted.id}.md"
-        promoted.path.write_text(_render(promoted))
+        promoted.path.write_text(_render(promoted), encoding="utf-8")
         return promoted
 
     # -- lifecycle (docs/experience-loop.md section 3) --------------------
@@ -178,7 +178,7 @@ def org_team_of(project_root: Path) -> str | None:
     depend on the manifest loader); None when undeclared/unreadable."""
     try:
         data = yaml.safe_load(
-            (project_root / ".ops" / "project-ops.yaml").read_text()) or {}
+            (project_root / ".ops" / "project-ops.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return None
     project = data.get("project") if isinstance(data, dict) else None
@@ -203,7 +203,7 @@ def _org_roots(project_root: Path) -> list[tuple[Path, str]]:
 
 
 def _load_file(path: Path) -> Experience:
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
         raise ExperienceError("file must start with a YAML frontmatter block")
     try:
@@ -293,4 +293,4 @@ def _rewrite(exp: Experience) -> None:
     if exp.path is None:
         raise ExperienceError(f"{exp.id} has no backing file to update")
     exp.updated = date.today().isoformat()
-    exp.path.write_text(_render(exp))
+    exp.path.write_text(_render(exp), encoding="utf-8")

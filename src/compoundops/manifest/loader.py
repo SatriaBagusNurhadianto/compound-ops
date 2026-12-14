@@ -69,7 +69,7 @@ def load_manifest_file(path: str | Path) -> Manifest:
     path = Path(path)
     root = path.parent.parent  # .ops/project-ops.yaml -> project root
     try:
-        data = yaml.safe_load(path.read_text())
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ManifestError(f"cannot parse {path}: {exc}") from exc
     if not isinstance(data, dict):

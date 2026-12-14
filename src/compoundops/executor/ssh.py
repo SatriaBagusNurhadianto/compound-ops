@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import sys
 import time
 from dataclasses import replace
 from datetime import datetime
@@ -116,9 +117,9 @@ class SSHExecutor:
         self.spec = spec
         self.base_env = base_env
         self.host = f"{spec.user}@{spec.host}" if spec.user else spec.host
-        control_dir = _prepare_control_dir() if spec.multiplex else None
+        control_dir = _prepare_control_dir() if spec.multiplex and sys.platform != "win32" else None
         self.control_path = str(control_dir / "cm-%C") if control_dir else None
-        self.askpass_path = _prepare_askpass() if spec.password_env else None
+        self.askpass_path = _prepare_askpass() if spec.password_env and sys.platform != "win32" else None
 
     def run(
         self,
@@ -137,6 +138,10 @@ class SSHExecutor:
                           control_path=self.control_path)
         extra_env = None
         if self.spec.password_env:
+            if sys.platform == "win32":
+                return _config_error_result(
+                    argv, command, self.host,
+                    "password_env is unsupported on Windows operators. Use SSH key authentication.")
             password = os.environ.get(self.spec.password_env)
             if not password:
                 return _config_error_result(
@@ -152,24 +157,20 @@ class SSHExecutor:
                     "COMPOUNDOPS_SSH_PASSWORD": password,
                 }
         attempts = 1 + max(0, self.spec.retries or 0)
-        result = run_process(argv, command=command, host=self.host,
-                             timeout=timeout, extra_env=extra_env)
-        if (result.status is ExecStatus.failed
-                and result.exit_code == 255):
-            result = replace(
-                result, status=ExecStatus.error,
-                stderr=result.stderr
-                        + "\n(ssh connection-level failure, exit 255)")
-        for attempt in range(1, attempts):
-            if result.status is not ExecStatus.error:
-                break
-            time.sleep(0.3 * attempt)
+        for attempt in range(attempts):
+            if attempt:
+                time.sleep(0.3 * attempt)
             result = run_process(argv, command=command, host=self.host,
                                  timeout=timeout, extra_env=extra_env)
-            if (result.status is ExecStatus.failed
-                    and result.exit_code == 255):
+            # Windows OpenSSH also reports connection errors as unsigned -1.
+            if result.status is ExecStatus.failed and (
+                result.exit_code == 255 or
+                (sys.platform == "win32" and result.exit_code == 0xffffffff)
+            ):
                 result = replace(
                     result, status=ExecStatus.error,
                     stderr=result.stderr
-                            + "\n(ssh connection-level failure, exit 255)")
+                    + f"\n(ssh connection-level failure, exit {result.exit_code})")
+            if result.status is not ExecStatus.error:
+                break
         return result

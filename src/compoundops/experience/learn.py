@@ -43,7 +43,7 @@ def _extract_error_lines(evidence_files: list[Path]) -> list[str]:
     picked: list[str] = []
     for path in evidence_files:
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         for line in text.splitlines():
@@ -59,7 +59,7 @@ def learn_from_run(store: ExperienceStore, run_dir: str | Path, *, force: bool =
     run_yaml = run_dir / "run.yaml"
     if not run_yaml.is_file():
         raise LearnError(f"run record not found: {run_dir}")
-    run = yaml.safe_load(run_yaml.read_text()) or {}
+    run = yaml.safe_load(run_yaml.read_text(encoding="utf-8")) or {}
 
     problems = [str(p) for p in run.get("problems") or []]
     status = run.get("status", "")

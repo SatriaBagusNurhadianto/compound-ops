@@ -37,7 +37,7 @@ def load_baseline() -> SafetyBaseline | None:
         return None
     path = Path(value)
     try:
-        data = yaml.safe_load(path.read_text()) or {}
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise SafetyBaselineError(
             f"safety baseline {value} unreadable ({exc}) — fix the file or "

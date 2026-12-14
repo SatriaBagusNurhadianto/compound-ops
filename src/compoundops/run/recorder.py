@@ -36,7 +36,34 @@ class RunLockBlocked(RuntimeError):
     cross-machine locking meaningless by construction)."""
 
 
+def _windows_kernel():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetLastError = ctypes.get_last_error
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel
+
+
 def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        # os.kill(pid, 0) TERMINATES processes on Windows. Only request
+        # SYNCHRONIZE and treat ambiguous errors as a live lock owner.
+        if not 0 < pid <= 0xffffffff:
+            return True
+        kernel = _windows_kernel()
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return kernel.GetLastError() != 87  # ERROR_INVALID_PARAMETER
+        try:
+            return kernel.WaitForSingleObject(handle, 0) != 0  # WAIT_OBJECT_0
+        finally:
+            kernel.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -57,7 +84,7 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         try:
-            holder = json.loads(lock.read_text())
+            holder = json.loads(lock.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             holder = None
         if isinstance(holder, dict) and holder.get("host") != socket.gethostname():
@@ -77,10 +104,10 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
         print(f"note: stole stale run.lock (dead pid {pid}, task "
               f"{holder.get('task') if isinstance(holder, dict) else '?'})",
               file=sys.stderr)
-        lock.write_text(payload)
+        lock.write_text(payload, encoding="utf-8")
         rec._lock_owned = True
         return
-    with os.fdopen(fd, "w") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(payload)
     rec._lock_owned = True
 
@@ -88,7 +115,7 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
 def _release_run_lock(rec: "RunRecorder") -> None:
     lock = rec.run_dir.parent / "run.lock"
     try:
-        holder = json.loads(lock.read_text())
+        holder = json.loads(lock.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
     if isinstance(holder, dict) and holder.get("run_id") == rec.run_id:
@@ -102,7 +129,7 @@ def _git_commit(root: Path) -> str | None:
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace",
         )
         if proc.returncode == 0:
             return proc.stdout.strip()
@@ -180,8 +207,8 @@ class RunRecorder:
         if mode == "apply":
             _acquire_run_lock(root, rec)
         (run_dir / "evidence").mkdir(parents=True, exist_ok=True)
-        (run_dir / "status").write_text("running\n")
-        (run_dir / "commands.log").write_text("")
+        (run_dir / "status").write_text("running\n", encoding="utf-8")
+        (run_dir / "commands.log").write_text("", encoding="utf-8")
         rec._write_run_yaml()
         return rec
 
@@ -196,13 +223,13 @@ class RunRecorder:
             f"{_now()} host={result.host} exit={result.exit_code} "
             f"status={result.status.value} cmd={self._redact(result.command)}\n"
         )
-        with (self.run_dir / "commands.log").open("a") as fh:
+        with (self.run_dir / "commands.log").open("a", encoding="utf-8") as fh:
             fh.write(line)
 
     def add_evidence(self, name: str, content: str) -> Path:
         path = self.run_dir / "evidence" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self._redact(content))
+        path.write_text(self._redact(content), encoding="utf-8")
         return path
 
     def add_step(self, step: RunStep) -> None:
@@ -225,9 +252,9 @@ class RunRecorder:
         self.resolution = resolution
         self.recalled = recalled or []
         self.finished_at = _now()
-        (self.run_dir / "status").write_text(status.value + "\n")
+        (self.run_dir / "status").write_text(status.value + "\n", encoding="utf-8")
         self._write_run_yaml()
-        (self.run_dir / "summary.md").write_text(self._summary_md())
+        (self.run_dir / "summary.md").write_text(self._summary_md(), encoding="utf-8")
         if self._lock_owned:
             _release_run_lock(self)
 
@@ -258,7 +285,7 @@ class RunRecorder:
             ),
         }
         (self.run_dir / "run.yaml").write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
         )
 
     def _summary_md(self) -> str:

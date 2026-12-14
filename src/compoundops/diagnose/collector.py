@@ -251,7 +251,7 @@ def _recent_runs(root: Path, extra_tasks: set[str]) -> list[dict]:
         return runs
     for run_yaml in sorted(runs_dir.glob("run-*/run.yaml")):
         try:
-            data = yaml.safe_load(run_yaml.read_text()) or {}
+            data = yaml.safe_load(run_yaml.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError:
             continue
         if data.get("task") in _RECENT_RUN_TASKS | extra_tasks:
