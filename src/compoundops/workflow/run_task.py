@@ -82,7 +82,8 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
                                f"  run record: {ctx.recorder.run_dir}"])
 
     if spec.verify == "health":
-        report = check_health(ctx.manifest, ctx.env_name, ctx.executor)
+        report = check_health(ctx.manifest, ctx.env_name, ctx.executor,
+                              service_executor=ctx.executor_for)
         ctx.recorder.add_step(RunStep("verify",
                                       "successful" if report.overall != "FAILED" else "failed",
                                       f"health overall={report.overall}"))

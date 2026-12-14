@@ -364,7 +364,7 @@ def render_show(run: RunSummary) -> str:
     summary = run.dir / "summary.md" if run.dir else None
     if summary is not None and summary.is_file():
         try:
-            return f"{summary.read_text(encoding="utf-8").rstrip()}\n\ndir: {run.dir}"
+            return f"{summary.read_text(encoding='utf-8').rstrip()}\n\ndir: {run.dir}"
         except (OSError, UnicodeDecodeError):
             pass  # binary or unreadable summary — fall through to basic record
     stale = ""

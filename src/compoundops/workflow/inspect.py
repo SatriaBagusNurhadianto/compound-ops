@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 
-from compoundops.health.checker import check_service, memory_probes, parse_disk_percent
-from compoundops.models.manifest import service_scope
+from compoundops.health.checker import check_service, memory_probes
+from compoundops.health.probes import disk_percent, fact_commands
+from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
 from compoundops.safety.policy import check_workflow
 from compoundops.workflow.base import WorkflowContext, WorkflowResult
@@ -22,24 +23,19 @@ def _fact(executor, primary: str, fallback: str | None = None) -> str:
     return "(unavailable)"
 
 
-_FACTS = {
-    "os": ("uname -a", None),
-    "disk": ("df -h .", None),
-    "runtime": ("python3 --version", "python --version"),
-}
-
-
 def run(ctx: WorkflowContext) -> WorkflowResult:
     ok, reason = check_workflow("inspect", ctx.mode)
     if not ok:
         return WorkflowResult(RunStatus.blocked, 2, {"blocked": reason}, [reason])
 
+    platform = target_platform(ctx.env)
     facts = {name: _fact(ctx.executor, primary, fallback)
-             for name, (primary, fallback) in _FACTS.items()}
+             for name, (primary, fallback) in fact_commands(platform).items()}
     # os-aware memory probe: Linux never runs macOS-only vm_stat
-    facts["memory"] = _fact(ctx.executor, *memory_probes(facts.get("os", "")))
+    if "memory" not in facts:
+        facts["memory"] = _fact(ctx.executor, *memory_probes(facts.get("os", "")))
     ctx.recorder.add_step(RunStep("facts", "successful", "os/disk/memory/runtime collected"))
-    disk_percent = parse_disk_percent(facts["disk"])
+    percent = disk_percent(facts["disk"], platform)
 
     dependencies = []
     for dep in ctx.manifest.dependencies:
@@ -67,14 +63,15 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
                              "checks": [{"name": "scope", "status": "PASS",
                                          "detail": reason, "command": None}]})
             continue
-        health = check_service(service, ctx.executor)
+        health = check_service(service, ctx.executor_for(service),
+                               platform=target_platform(ctx.env, service.host))
         services.append(health.to_dict())
     ctx.recorder.add_step(RunStep("services", "successful",
                                   f"{len(services)} probed"))
 
     payload = {
         "facts": facts,
-        "disk_percent": disk_percent,
+        "disk_percent": percent,
         "dependencies": dependencies,
         "services": services,
     }

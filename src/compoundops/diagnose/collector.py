@@ -17,12 +17,12 @@ import yaml
 
 from compoundops.executor.base import Executor
 from compoundops.health.checker import check_service, memory_probes
+from compoundops.health.probes import fact_commands, log_tail
 from compoundops.models.execution import ExecStatus
-from compoundops.models.manifest import Manifest, ServiceSpec, service_scope
+from compoundops.models.manifest import Manifest, ServiceSpec, service_scope, target_platform
 from compoundops.run.recorder import RunRecorder
 from compoundops.workflow.base import elide, full_evidence_text
 
-_TAIL_LINES = 50
 _RECENT_RUN_TASKS = {"deploy", "test", "rollback"}
 _RECENT_RUN_LIMIT = 3
 
@@ -114,13 +114,12 @@ def collect_evidence(
         facts={},
         recalled=recalled if recalled is not None else _recall(manifest, env_name, service, symptom),
     )
-    for name, (primary, fallback) in {
-        "os": ("uname -a", None),
-        "disk": ("df -h .", None),
-        # no shell operators: READ-mode safe, in-Python fallback
-    }.items():
+    env = manifest.environments[env_name]
+    probes = fact_commands(target_platform(env))
+    for name in ("os", "disk", "memory"):
         value = "(unavailable)"
-        for cmd in (primary, fallback):
+        commands = probes.get(name) or memory_probes(bundle.facts["os"])
+        for cmd in commands:
             if cmd is None:
                 continue
             result = executor.run(cmd, timeout=30)
@@ -129,16 +128,6 @@ def collect_evidence(
                                  f"facts/{name}.txt", recorder)
                 break
         bundle.facts[name] = value
-
-    # os-aware memory probe: Linux never runs macOS-only vm_stat
-    value = "(unavailable)"
-    for cmd in memory_probes(bundle.facts.get("os", "")):
-        result = executor.run(cmd, timeout=30)
-        if result.ok:
-            value = _bounded(result.stdout or result.stderr, 2000,
-                             "facts/memory.txt", recorder)
-            break
-    bundle.facts["memory"] = value
 
     if manifest.diagnose:
         for fact in manifest.diagnose.facts:
@@ -156,7 +145,6 @@ def collect_evidence(
                     # failure, not evidence about the target
                     bundle.facts_failed.append(fact.name)
 
-    env = manifest.environments[env_name]
     if service is not None:
         targets = [manifest.services[service]]
     else:
@@ -171,7 +159,8 @@ def collect_evidence(
         ]
     for svc in targets:
         routed = service_executor(svc) if service_executor else executor
-        bundle.services.append(_probe_service(svc, routed, recorder))
+        bundle.services.append(_probe_service(
+            svc, routed, recorder, target_platform(env, svc.host)))
 
     for dep in manifest.dependencies:
         if dep.check:
@@ -212,8 +201,8 @@ def _recall(manifest: Manifest, env_name: str, service: str | None,
 
 
 def _probe_service(svc: ServiceSpec, executor: Executor,
-                   recorder: RunRecorder | None = None) -> dict:
-    health = check_service(svc, executor)
+                   recorder: RunRecorder | None, platform: str) -> dict:
+    health = check_service(svc, executor, platform=platform)
     entry = health.to_dict()
     entry["logs"] = []
     channel = 0
@@ -233,7 +222,7 @@ def _probe_service(svc: ServiceSpec, executor: Executor,
             entry["logs"].append({"command": svc.logs.command, "tail": tail})
         for path in svc.logs.paths:
             channel += 1
-            result = executor.run(f"tail -n {_TAIL_LINES} {path}", timeout=30)
+            result = executor.run(log_tail(path, platform), timeout=30)
             entry["logs"].append({
                 "path": path,
                 "tail": _bounded(result.stdout or result.stderr, 4000,

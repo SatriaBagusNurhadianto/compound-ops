@@ -19,7 +19,8 @@ from compoundops.executor.local import LocalExecutor
 from compoundops.executor.logging import LoggingExecutor
 from compoundops.executor.ssh import SSHExecutor
 from compoundops.health.checker import health_command
-from compoundops.models.manifest import EnvironmentSpec, HostSpec, Manifest, target_platform
+from compoundops.health.probes import disk_command, fact_commands, log_tail
+from compoundops.models.manifest import EnvironmentSpec, HostSpec, Manifest, service_scope, target_platform
 from compoundops.run.recorder import RunRecorder
 from compoundops.safety.baseline import load_baseline
 from compoundops.safety.policy import SafetyMode
@@ -80,33 +81,28 @@ def make_executor(env: EnvironmentSpec, host_role: str | None = None,
     return SSHExecutor(spec, base_env=base_env or None)
 
 
-# Core-generated fact probes: exact strings, read-only by construction,
-# trusted so READ-mode classification never blocks environment inspection.
-CORE_FACTS_COMMANDS = {
-    "uname -a",
-    "df -h .",
-    "free -m",
-    "vm_stat",
-    "python3 --version",
-    "python --version",
-}
-
-
-def build_trusted_commands(manifest: Manifest) -> set[str]:
-    """Commands trusted in READ mode: core fact probes plus the manifest's
-    read probes (dependency checks, health probes, declared log tails).
-    Assembled by core code from read-designated fields only."""
-    trusted: set[str] = set(CORE_FACTS_COMMANDS)
-    for dep in manifest.dependencies:
-        if dep.check:
-            trusted.add(dep.check)
+def build_trusted_commands(manifest: Manifest, env: EnvironmentSpec | None = None,
+                           host_role: str | None = None) -> set[str]:
+    """Trust the exact core probes generated for this target and its services."""
+    platform = target_platform(env, host_role) if env else "posix"
+    trusted: set[str] = set()
+    if host_role is None:
+        trusted.update(cmd for pair in fact_commands(platform).values() for cmd in pair if cmd)
+        if platform == "posix":
+            trusted.update(("free -m", "vm_stat"))
+        if manifest.resources:
+            trusted.update(disk_command(rule.path, platform) for rule in manifest.resources.disk)
+        trusted.update(dep.check for dep in manifest.dependencies if dep.check)
     for service in manifest.services.values():
-        cmd = health_command(service)
+        if env:
+            role = service.host if service.host in env.hosts else None
+            if role != host_role or service_scope(service, env) is not None:
+                continue
+        cmd = health_command(service, platform=platform)
         if cmd:
             trusted.add(cmd)
         if service.logs:
-            for path in service.logs.paths:
-                trusted.add(f"tail -n 50 {path}")
+            trusted.update(log_tail(path, platform) for path in service.logs.paths)
     return trusted
 
 
@@ -115,12 +111,7 @@ def _wrap_run_executor(
     manifest: Manifest, mode: SafetyMode, recorder: RunRecorder,
 ) -> Executor:
     baseline = load_baseline()  # org-wide, projects can't loosen
-    trusted = build_trusted_commands(manifest)
-    if target_platform(env, host_role) == "windows":
-        # POSIX probes and aliases have different semantics in PowerShell.
-        trusted = {dep.check for dep in manifest.dependencies if dep.check}
-        trusted.update(svc.health.command for svc in manifest.services.values()
-                       if svc.health and svc.health.type == "command" and svc.health.command)
+    trusted = build_trusted_commands(manifest, env, host_role)
     if baseline is not None:
         trusted |= set(baseline.read_only_extra)
     return GuardedExecutor(

@@ -10,12 +10,13 @@ import shlex
 from dataclasses import dataclass, field
 
 from compoundops.executor.base import Executor
-from compoundops.executor.local import LocalExecutor  # typing only
+from compoundops.health.probes import disk_command, disk_percent, ps_literal
 from compoundops.models.manifest import (
     DiskRule,
     Manifest,
     ServiceSpec,
     service_scope,
+    target_platform,
 )
 
 _DISK_WARN_PERCENT = 85
@@ -85,17 +86,7 @@ class HealthReport:
 
 def parse_disk_percent(df_output: str) -> int | None:
     """Parse the Capacity column of `df -h` output (last data line)."""
-    lines = [ln for ln in df_output.strip().splitlines() if ln.strip()]
-    if len(lines) < 2:
-        return None
-    fields = lines[-1].split()
-    for token in fields:
-        if token.endswith("%"):
-            try:
-                return int(token[:-1])
-            except ValueError:
-                return None
-    return None
+    return disk_percent(df_output, "posix")
 
 
 def check_health(
@@ -120,7 +111,7 @@ def check_health(
             ))
             continue
         routed = service_executor(service) if service_executor else executor
-        services.append(check_service(service, routed))
+        services.append(check_service(service, routed, platform=target_platform(env, service.host)))
 
     dependencies: list[DependencyHealth] = []
     for dep in manifest.dependencies:
@@ -146,9 +137,12 @@ def check_health(
     warnings: list[str] = []
     max_percent: int | None = None
     first_raw = ""
+    platform = target_platform(env)
     for rule in _disk_rules(manifest):
-        result = executor.run(f"df -h {shlex.quote(rule.path)}", timeout=30)
-        percent = parse_disk_percent(result.stdout) if result.ok else None
+        result = executor.run(disk_command(rule.path, platform), timeout=30)
+        percent = disk_percent(result.stdout, platform) if result.ok else None
+        if percent is None and platform == "windows":
+            warnings.append(f"disk usage unavailable on {rule.path}")
         disk_paths.append({"path": rule.path, "percent": percent,
                            "warn_percent": rule.warn_percent})
         if not first_raw:
@@ -169,11 +163,29 @@ def check_health(
                         resources=resources, warnings=warnings)
 
 
-def health_command(service: ServiceSpec) -> str | None:
+def health_command(service: ServiceSpec, *, platform: str = "posix") -> str | None:
     """The read-only probe command for a service's declared health check."""
     health = service.health
     if health is None:
         return None
+    if platform == "windows":
+        if health.type == "http":
+            return (
+                f"$req = [Net.HttpWebRequest]::Create({ps_literal(health.url)}); "
+                "$req.Timeout = 5000; $req.AllowAutoRedirect = $false; "
+                "try { $res = $req.GetResponse() } "
+                "catch [Net.WebException] { $res = $_.Exception.Response; if (!$res) { throw } }; "
+                "try { [int]$res.StatusCode } finally { $res.Close() }"
+            )
+        if health.type == "process":
+            pattern = ps_literal(health.pattern or service.name)
+            return ("$found = Get-CimInstance Win32_Process | Where-Object { "
+                    f"$_.ProcessId -ne $PID -and $_.CommandLine -match {pattern} }}; "
+                    "if (!$found) { exit 1 }")
+        if health.type == "port":
+            return ("$tcp = [Net.Sockets.TcpClient]::new(); try { "
+                    f"$tcp.Connect('127.0.0.1', [int]{ps_literal(str(health.port))}) "
+                    "} finally { $tcp.Dispose() }")
     if health.type == "http":
         return f"curl -sS -o /dev/null -w '%{{http_code}}' --max-time 5 {health.url}"
     if health.type == "process":
@@ -185,7 +197,7 @@ def health_command(service: ServiceSpec) -> str | None:
     return None
 
 
-def check_service(service: ServiceSpec, executor: Executor) -> ServiceHealth:
+def check_service(service: ServiceSpec, executor: Executor, *, platform: str = "posix") -> ServiceHealth:
     health = service.health
     if health is None:
         return ServiceHealth(
@@ -195,17 +207,17 @@ def check_service(service: ServiceSpec, executor: Executor) -> ServiceHealth:
                                 detail="no health check declared for this service")],
             host=service.host or "",
         )
-    cmd = health_command(service)
+    cmd = health_command(service, platform=platform)
     result = executor.run(cmd, timeout=60)
     if health.type == "http":
         if not result.ok:
             check = CheckResult(name="http", status="FAIL",
-                                detail=f"curl exit={result.exit_code}: "
+                                detail=f"{'HTTP probe' if platform == 'windows' else 'curl'} exit={result.exit_code}: "
                                        f"{' '.join(result.stderr.split())[:120]}",
                                 command=cmd)
         else:
             code = result.stdout.strip()
-            if not code:
+            if not code and platform != "windows":
                 # curl exited 0 but printed no status code; treat as reachable
                 check = CheckResult(name="http", status="PASS",
                                     detail=f"reachable (exit 0, no status code) {health.url}",

@@ -6,7 +6,8 @@ import json
 import re
 
 from compoundops.health.checker import check_health
-from compoundops.models.manifest import service_scope
+from compoundops.health.probes import log_tail
+from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
 from compoundops.safety.policy import check_workflow
 from compoundops.workflow.base import WorkflowContext, WorkflowResult
@@ -30,7 +31,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
             continue
         channels: list[tuple[str, str]] = []  # (label, command)
         if service.logs.paths:
-            channels += [(f"path {p}", f"tail -n 50 {p}")
+            channels += [(f"path {p}", log_tail(p, target_platform(ctx.env, service.host)))
                          for p in service.logs.paths]
         if service.logs.command:
             channels.append((f"command `{service.logs.command}`",
@@ -40,6 +41,8 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
             hits = [ln.strip()[:200]
                     for ln in (result.stdout + "\n" + result.stderr).splitlines()
                     if _ERROR_PATTERN.search(ln)][:5]
+            if not result.ok and target_platform(ctx.env, service.host) == "windows":
+                hits = ["log unavailable: " + (result.stderr.strip()[:200] or str(result.exit_code))]
             if hits:
                 findings.append({"service": service.name, "channel": label,
                                  "lines": hits})
