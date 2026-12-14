@@ -16,8 +16,10 @@ by 👍 reactions.
   [`good first issue`](https://github.com/kufeng76/compound-ops/labels/good%20first%20issue)
   are scoped to one file or one function.
 
-## Now — 0.20.x: keep the open-source baseline trustworthy
+## Now — 0.21.x: keep the open-source baseline trustworthy
 
+- [Windows support](docs/architecture.md#windows-targets) shipped in 0.21.0.
+  Report issues with Windows operators, SSH targets and local PowerShell projects.
 - Fix what the first external reports turn up; bugs before features.
 - English write-ups of the benchmark case pages (they are Chinese only today).
 - More manifest templates, extracted from real projects rather than imagined.
@@ -27,8 +29,6 @@ by 👍 reactions.
 - **Kubernetes-shaped deploys.** A manifest template for projects that deploy
   through their own `kubectl` or `helm` scripts. Not an operator: the scripts
   stay yours, CompoundOps wraps them.
-- **Windows edge cases.** Operator or target machines running Windows: paths,
-  shell differences, service and log probes.
 - **Secret backends.** Resolve secrets from a vault or a platform secret store
   instead of operator-side environment variables only.
 

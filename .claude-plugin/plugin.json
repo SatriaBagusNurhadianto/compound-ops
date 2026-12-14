@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "compound-ops",
   "description": "Agentic delivery and operations behind hard safety rails: deploys, health checks and evidence-driven diagnosis through the compoundops CLI, with approval gates and operational memory.",
-  "version": "0.20.2",
+  "version": "0.21.0",
   "author": {
     "name": "kufeng76"
   },

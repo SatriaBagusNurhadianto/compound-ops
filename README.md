@@ -139,7 +139,11 @@ Case pages (Chinese): [docs/benchmarks/](docs/benchmarks/).
 
 ## Status
 
-Version 0.20.x, maintained by one person, with no external users yet —
+Windows operators can manage Linux over SSH and run local PowerShell projects.
+For Windows SSH targets, set `platform: windows` on the environment or host role.
+See [Windows setup and limitations](docs/architecture.md#windows-targets).
+
+Version 0.21.x, maintained by one person, with no external users yet —
 the projects behind the numbers above are ones I work with. Issues
 get a first reply within about 48 hours; there is no SLA.
 [ROADMAP.md](ROADMAP.md) lists what is planned and how to vote on it;
