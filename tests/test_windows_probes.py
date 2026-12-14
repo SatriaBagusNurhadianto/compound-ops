@@ -139,3 +139,29 @@ def test_windows_service_and_missing_process():
     for name, ok in (("EventLog", True), ("NoSuchService-Ops-72e6", False)):
         command = f"if ((Get-Service -Name '{name}').Status -ne 'Running') {{ exit 1 }}"
         assert ex.run(command).ok is ok
+
+
+def test_inspect_fails_when_all_core_probes_fail(tmp_path):
+    ctx = context(tmp_path)
+    ctx.recorder.secret_values = ["sensitive-value"]
+    ctx.executor.policy = lambda _: (1, "", "SSH refused sensitive-value")
+    result = inspect.run(ctx)
+    assert result.exit_code == 1
+    assert "SSH refused" in result.human_text()
+    assert "sensitive-value" not in str(result.payload) + result.human_text()
+    assert (ctx.recorder.run_dir / "status").read_text().strip() == "failed"
+
+
+def test_verify_log_evidence_is_valid_redacted_json(tmp_path):
+    import json
+    from compoundops.workflow import verify
+    ctx = context(tmp_path)
+    ctx.recorder.secret_values = ["示例密钥"]
+    ctx.executor.policy = lambda c: ((0, "ERROR token=sample\nERROR 示例密钥")
+                                     if "Get-Content" in c else (0, "12"))
+    result = verify.run(ctx)
+    path = ctx.recorder.run_dir / "evidence/verify.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["log_findings"]
+    assert "示例密钥" not in str(data) + str(result.payload)
+    assert "token=sample" not in str(data) + str(result.payload)

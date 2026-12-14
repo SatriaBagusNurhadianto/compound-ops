@@ -9,8 +9,6 @@ high-severity verified experience blocks APPLY unless --accept-risks.
 
 from __future__ import annotations
 
-import json
-
 from compoundops.health.checker import check_health
 from compoundops.health.probes import log_tail
 from compoundops.models.manifest import service_scope, target_platform
@@ -84,8 +82,8 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
 
     if ctx.mode.value == "plan":
         ctx.recorder.add_step(RunStep("plan", "successful", "plan generated (plan-only run)"))
-        ctx.recorder.add_evidence("plan.json", json.dumps(
-            {"plan": plan, "preflight": preflight}, indent=2))
+        ctx.recorder.add_json_evidence(
+            "plan.json", {"plan": plan, "preflight": preflight})
         ctx.recorder.finish(RunStatus.successful, resolution="plan generated, nothing executed",
                             recalled=recalled_ids)
         human = [f"deploy plan for {ctx.manifest.project.name}/{ctx.env_name}:"]
@@ -197,7 +195,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     ctx.recorder.add_step(RunStep("verify",
                                   "successful" if report.overall != "FAILED" else "failed",
                                   f"health overall={report.overall}"))
-    ctx.recorder.add_evidence("post-deploy-health.json", json.dumps(report.to_dict(), indent=2))
+    ctx.recorder.add_json_evidence("post-deploy-health.json", report.to_dict())
     if report.overall == "FAILED":
         problem = "post-deploy verification FAILED"
         resolution = "inspect evidence/post-deploy-health.json"

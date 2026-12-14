@@ -76,3 +76,12 @@ def test_native_windows_local(tmp_path):
     assert not ex.run("Get-Item -LiteralPath missing").ok
     assert not ex.run("echo bad", cwd=str(work / "absent")).ok
     assert ex.run("Start-Sleep 12", timeout=2).status is ExecStatus.timeout
+
+
+def test_deny_patterns_use_target_case_rules():
+    for platform, allowed in (("windows", False), ("posix", True)):
+        fake = FakeExecutor()
+        ex = GuardedExecutor(fake, SafetyMode.read, platform=platform,
+                             trusted_commands={"get-service"}, deny_patterns=["Get-Service"])
+        assert ex.run("get-service").ok is allowed
+        assert len(fake.calls) == int(allowed)

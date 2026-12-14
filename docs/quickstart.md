@@ -286,6 +286,7 @@ compoundops inspect --env dev --json
 
 Check OS, disk and memory in the output. The default template also probes
 sample services that may be absent. An inspect exit of 0 means collection
-finished. For Linux over SSH keep the default POSIX target, use OpenSSH keys
+finished. If all three system facts are unavailable, inspect exits 1.
+For Linux over SSH keep the default POSIX target, use OpenSSH keys
 and specify Linux paths. For a Windows SSH target set `platform: windows`
 on the environment or host role. See [target selection](architecture.md#windows-targets).

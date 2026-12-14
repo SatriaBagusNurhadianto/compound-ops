@@ -41,7 +41,8 @@ def make_ctx(
 
 class TestInspect:
     def test_collects_facts_and_dependencies(self, tmp_project):
-        ctx = make_ctx(tmp_project, "inspect", SafetyMode.read)
+        ctx = make_ctx(tmp_project, "inspect", SafetyMode.read,
+                       executor=FakeExecutor(script={"uname -a": (0, "Linux")}))
         result = run_inspect(ctx)
         assert result.status is RunStatus.successful
         assert result.exit_code == 0

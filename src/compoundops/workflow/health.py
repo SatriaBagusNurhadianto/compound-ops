@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from compoundops.health.checker import check_health
 from compoundops.models.run import RunStatus, RunStep
 from compoundops.safety.policy import check_workflow
@@ -22,7 +20,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
         f"overall={report.overall} services={len(report.services)} "
         f"dependencies={len(report.dependencies)}",
     ))
-    ctx.recorder.add_evidence("health.json", json.dumps(report.to_dict(), indent=2))
+    ctx.recorder.add_json_evidence("health.json", report.to_dict())
     run_status = RunStatus.successful if report.overall != "FAILED" else RunStatus.failed
     ctx.recorder.finish(
         run_status,

@@ -66,6 +66,8 @@ def _pid_alive(pid: int) -> bool:
             kernel.CloseHandle(handle)
     try:
         os.kill(pid, 0)
+    except OverflowError:
+        return True
     except ProcessLookupError:
         return False
     except OSError:  # PermissionError: exists but owned by another user
@@ -76,6 +78,23 @@ def _pid_alive(pid: int) -> bool:
 def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
     lock = root / ".ops" / "runs" / "run.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
+    # Serialize check-and-replace as well as initial creation. Never unlink
+    # this guard: contenders must lock the same inode. Closing releases it.
+    with (lock.parent / ".run.guard").open("a+b") as guard:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                guard.seek(0)
+                msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RunLockBlocked(f"cannot acquire apply guard for {lock}: {exc}") from exc
+        _claim_run_lock(lock, rec)
+
+
+def _claim_run_lock(lock: Path, rec: "RunRecorder") -> None:
     payload = json.dumps({
         "run_id": rec.run_id, "pid": os.getpid(),
         "host": socket.gethostname(), "task": rec.task,
@@ -87,14 +106,16 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
             holder = json.loads(lock.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             holder = None
-        if isinstance(holder, dict) and holder.get("host") != socket.gethostname():
+        if not isinstance(holder, dict) or type(holder.get("pid")) is not int or holder["pid"] <= 0:
+            raise RunLockBlocked(f"cannot verify owner of {lock}. Check for active runs manually.")
+        if holder.get("host") != socket.gethostname():
             raise RunLockBlocked(
                 f"another apply run holds the lock from host "
                 f"{holder.get('host')!r} (run {holder.get('run_id')}, task "
                 f"{holder.get('task')}) — if that host is gone, delete "
                 f"{lock} by hand and re-run")
-        pid = holder.get("pid") if isinstance(holder, dict) else None
-        if isinstance(pid, int) and _pid_alive(pid):
+        pid = holder["pid"]
+        if _pid_alive(pid):
             raise RunLockBlocked(
                 f"another apply run is in progress in this checkout "
                 f"(run {holder.get('run_id')}, task {holder.get('task')}, "
@@ -102,7 +123,7 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
                 f"it or investigate `compoundops runs show "
                 f"{holder.get('run_id')}`")
         print(f"note: stole stale run.lock (dead pid {pid}, task "
-              f"{holder.get('task') if isinstance(holder, dict) else '?'})",
+              f"{holder.get('task')})",
               file=sys.stderr)
         lock.write_text(payload, encoding="utf-8")
         rec._lock_owned = True
@@ -221,7 +242,7 @@ class RunRecorder:
     def log_command(self, result: CommandResult) -> None:
         line = (
             f"{_now()} host={result.host} exit={result.exit_code} "
-            f"status={result.status.value} cmd={self._redact(result.command)}\n"
+            f"status={result.status.value} cmd={self.redact(result.command)}\n"
         )
         with (self.run_dir / "commands.log").open("a", encoding="utf-8") as fh:
             fh.write(line)
@@ -229,7 +250,21 @@ class RunRecorder:
     def add_evidence(self, name: str, content: str) -> Path:
         path = self.run_dir / "evidence" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self._redact(content), encoding="utf-8")
+        path.write_text(self.redact(content), encoding="utf-8")
+        return path
+
+    def redact_data(self, data):
+        """Redact before serialization so escaping cannot hide or corrupt values."""
+        if isinstance(data, dict):
+            return {key: self.redact_data(value) for key, value in data.items()}
+        if isinstance(data, list):
+            return [self.redact_data(item) for item in data]
+        return self.redact(data) if isinstance(data, str) else data
+
+    def add_json_evidence(self, name: str, data: dict) -> Path:
+        path = self.run_dir / "evidence" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.redact_data(data), indent=2), encoding="utf-8")
         return path
 
     def add_step(self, step: RunStep) -> None:
@@ -258,7 +293,7 @@ class RunRecorder:
         if self._lock_owned:
             _release_run_lock(self)
 
-    def _redact(self, text: str) -> str:
+    def redact(self, text: str) -> str:
         return redact(text, extra_secret_values=self.secret_values)
 
     def _write_run_yaml(self) -> None:

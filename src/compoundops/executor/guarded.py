@@ -10,7 +10,7 @@ commands.
 from __future__ import annotations
 
 from datetime import datetime
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 
 from compoundops.executor.classify import classify_readonly
 from compoundops.models.execution import CommandResult, ExecStatus
@@ -46,7 +46,9 @@ class GuardedExecutor:
         env: dict[str, str] | None = None,
     ) -> CommandResult:
         for pattern in self.deny_patterns:
-            if fnmatch(command, pattern):
+            denied = (fnmatchcase(command.casefold(), pattern.casefold())
+                      if self.platform == "windows" else fnmatchcase(command, pattern))
+            if denied:
                 now = datetime.now().astimezone().isoformat(timespec="seconds")
                 return CommandResult(
                     command=command,

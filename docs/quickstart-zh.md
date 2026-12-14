@@ -267,6 +267,7 @@ compoundops inspect --env dev --json
 ```
 
 检查输出中的系统、磁盘和内存。默认模板还会检查示例服务，未安装时可能显示失败。
-inspect 退出码 0 代表采集流程完成。通过 SSH 管理 Linux 时，保留默认 POSIX 目标，
+inspect 退出码 0 代表采集流程完成。系统、磁盘、内存全部不可用时退出码为 1。
+通过 SSH 管理 Linux 时，保留默认 POSIX 目标，
 使用 OpenSSH 密钥和 Linux 路径。Windows SSH 目标需在环境或主机角色上声明
 `platform: windows`，详见[手册](manual-zh.md#windows)。

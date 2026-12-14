@@ -43,16 +43,18 @@ def build_argv(
     — ControlMaster reuse options. Pure function: no control_path, no
     multiplex options (argv identical to pre-v0.9.0).
     """
-    merged = {**(base_env or {}), **(env or {})}
-    remote = command
-    if merged:
-        exports = " ".join(f"{k}={shlex.quote(v)}" for k, v in merged.items())
-        remote = f"export {exports}; {remote}"
-    effective_cwd = cwd or spec.workdir
-    if effective_cwd:
-        remote = f"cd {shlex.quote(effective_cwd)} && {remote}"
     if spec.platform == "windows":
         remote = " ".join(powershell_argv())
+    else:
+        merged = {**(base_env or {}), **(env or {})}
+        remote = command
+        if merged:
+            exports = " ".join(f"{k}={shlex.quote(v)}" for k, v in merged.items())
+            remote = f"export {exports}; {remote}"
+        effective_cwd = cwd or spec.workdir
+        if effective_cwd:
+            # Guard the entire command, including statements after semicolons.
+            remote = f"cd {shlex.quote(effective_cwd)} || exit $?; {remote}"
     target = f"{spec.user}@{spec.host}" if spec.user else spec.host
     argv = ["ssh"]
     if not spec.password_env:

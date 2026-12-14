@@ -260,6 +260,7 @@ and health commands, generated log tails, and exact reviewed project or
 organization entries. A program name alone grants no additional arguments.
 The organization deny list still runs first, including for APPLY. Treat
 manifest commands and verified experience checks as reviewed executable code.
+Deny globs are case-insensitive on Windows targets and case-sensitive on POSIX targets, independent of the operator OS.
 PowerShell profiles are disabled. Approval gates are unchanged.
 
 The local and SSH launchers use a fixed PowerShell bootstrap. Only this
@@ -273,3 +274,8 @@ SSH because the POSIX askpass helper relies on sh and Unix permissions.
 On Windows an apply lock checks its owner's process handle with SYNCHRONIZE
 access and a zero-time wait. Uncertain access preserves the lock. Sending
 signal zero on Windows can terminate a live process.
+
+A short-lived OS lock on `.ops/runs/.run.guard` serializes creation and
+stale-owner checks. The guard file remains after the handle closes. Malformed
+owner records block apply until reviewed. JSON evidence is redacted before
+serialization so quoting and Unicode escapes preserve valid records.

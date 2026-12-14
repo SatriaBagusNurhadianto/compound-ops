@@ -1372,7 +1372,8 @@ deny:                        # 全命令行 glob（fnmatch）：任何模式（�
 
 本地项目自动使用当前系统。在 Windows PowerShell 5.1 中可用
 `compoundops init --template empty` 从空清单开始。默认模板中的 MySQL、Redis、
-示例进程和 HTTP 地址都需要按项目修改。使用 `inspect --json` 核对事实和各项状态。
+示例进程和 HTTP 地址都需要按项目修改。使用 `inspect --json` 核对事实和各项状态。系统、磁盘和内存全部无法采集时，
+inspect 返回 1 并记录错误。仅缺少 Python 或示例服务不会触发该错误。
 
 SSH 默认面向 POSIX 系统。Windows 操作端管理 Linux 时，保留 Linux 路径和命令，
 使用系统 OpenSSH 和密钥认证。Windows 操作端关闭连接复用，不支持

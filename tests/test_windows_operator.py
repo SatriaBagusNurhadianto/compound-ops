@@ -51,7 +51,7 @@ def test_windows_operator_uses_native_ssh_without_posix_helpers(monkeypatch):
     ex = ssh.SSHExecutor(HostSpec(host="linux", multiplex=True))
     assert ex.control_path is None
     argv = ssh.build_argv(ex.spec, "pwd", cwd="/srv/my app", env={"X": "a b"})
-    assert argv[-1] == "cd '/srv/my app' && export X='a b'; pwd"
+    assert argv[-1] == "cd '/srv/my app' || exit $?; export X='a b'; pwd"
     err = ssh.SSHExecutor(HostSpec(host="linux", password_env="MY_PASSWORD")).run("pwd")
     assert err.status == ExecStatus.error and "key" in err.stderr
 
@@ -84,3 +84,58 @@ def test_subprocess_utf8_and_bad_bytes():
                          command="fixture", host="local", timeout=10)
     assert result.stdout == "中\ufffd"
     assert result.exit_code == 7
+
+
+@pytest.mark.parametrize("contents", ["", "{", "[]", '{"pid": null}'])
+def test_unreadable_lock_never_stolen(tmp_path, contents):
+    lock = tmp_path / ".ops/runs/run.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(contents, encoding="utf-8")
+    with pytest.raises(recorder.RunLockBlocked):
+        recorder.RunRecorder.create(tmp_path, project="test", environment="dev",
+                                    task="test", mode="apply")
+    assert lock.read_text(encoding="utf-8") == contents
+
+
+def test_only_one_contender_can_replace_stale_lock(tmp_path, monkeypatch):
+    import json
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    lock = tmp_path / ".ops/runs/run.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(json.dumps({"pid": 123, "host": socket.gethostname(),
+                                "run_id": "old"}), encoding="utf-8")
+    checking, resume = Event(), Event()
+
+    def check(pid):
+        assert pid == 123
+        if not checking.is_set():
+            checking.set()
+            assert resume.wait(10)
+        return False
+
+    def acquire():
+        return recorder.RunRecorder.create(tmp_path, project="test", environment="dev",
+                                           task="test", mode="apply")
+
+    monkeypatch.setattr(recorder, "_pid_alive", check)
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(acquire)
+        try:
+            assert checking.wait(10)
+            with pytest.raises(recorder.RunLockBlocked):
+                acquire()
+        finally:
+            resume.set()
+        first.result().finish(RunStatus.successful)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="simulate the remote POSIX shell")
+def test_remote_posix_missing_cwd_stops_entire_command(tmp_path):
+    spec = HostSpec(host="linux", workdir=str(tmp_path / "missing dir"))
+    for env in (None, {"X": "a b"}):
+        command = ssh.build_argv(spec, "echo bad; echo worse", env=env)[-1]
+        proc = subprocess.run(["sh", "-c", command], capture_output=True)
+        assert proc.returncode != 0 and not proc.stdout

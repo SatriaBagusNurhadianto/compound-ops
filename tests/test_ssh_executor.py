@@ -25,7 +25,7 @@ class TestBuildArgv:
 
     def test_workdir_wraps_with_cd(self):
         argv = build_argv(HostSpec(host="srv1", workdir="/srv/app"), "./scripts/deploy.sh")
-        assert argv[-1] == "cd /srv/app && ./scripts/deploy.sh"
+        assert argv[-1] == "cd /srv/app || exit $?; ./scripts/deploy.sh"
 
     def test_env_exports_prefix(self):
         argv = build_argv(HostSpec(host="srv1"), "printenv", env={"FOO": "bar"})

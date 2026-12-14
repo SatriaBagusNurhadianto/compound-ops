@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 from compoundops.health.checker import check_health
@@ -55,7 +54,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     if findings and status != "FAILED":
         status = "DEGRADED"
     payload = {"status": status, "health": report.to_dict(), "log_findings": findings}
-    ctx.recorder.add_evidence("verify.json", json.dumps(payload, indent=2))
+    ctx.recorder.add_json_evidence("verify.json", payload)
 
     run_status = RunStatus.successful if status != "FAILED" else RunStatus.failed
     ctx.recorder.finish(
@@ -67,4 +66,5 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     for finding in findings:
         human.append(f"  ! {finding['service']}: errors in {finding['channel']}")
     human.append(f"  run record: {ctx.recorder.run_dir}")
-    return WorkflowResult(run_status, 1 if status == "FAILED" else 0, payload, human)
+    return WorkflowResult(run_status, 1 if status == "FAILED" else 0,
+                          ctx.recorder.redact_data(payload), human)
