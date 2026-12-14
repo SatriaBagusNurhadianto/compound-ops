@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import sys
 
 
 @dataclass
@@ -30,6 +31,7 @@ class HostSpec:
     retries: int | None = None
     multiplex: bool | None = None
     password_env: str | None = None  # operator env var holding the password
+    platform: str | None = None
 
 
 @dataclass
@@ -49,6 +51,15 @@ class EnvironmentSpec:
     multiplex: bool | None = None
     password_env: str | None = None  # operator env var holding the password
     two_person_approval: bool = False
+    platform: str | None = None
+
+
+def target_platform(env: EnvironmentSpec, host_role: str | None = None) -> str:
+    """Resolve the target independently of the machine running the CLI."""
+    if env.type == "local":
+        return "windows" if sys.platform == "win32" else "posix"
+    host = env.hosts.get(host_role) if host_role else None
+    return (host.platform if host else None) or env.platform or "posix"
 
 
 @dataclass

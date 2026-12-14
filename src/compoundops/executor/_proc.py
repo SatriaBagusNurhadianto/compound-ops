@@ -18,6 +18,7 @@ def run_process(
     timeout: int,
     cwd: str | None = None,
     env: dict[str, str] | None = None,
+    stdin: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> CommandResult:
     """Run argv, map outcome to CommandResult with explicit precedence.
@@ -35,7 +36,7 @@ def run_process(
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, timeout=timeout, cwd=cwd,
-            env=run_env, encoding="utf-8", errors="replace",
+            env=run_env, input=stdin, encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired as exc:
         return _finish(command, argv, host, ExecStatus.timeout, None,

@@ -25,7 +25,9 @@ class GuardedExecutor:
         extra_allowed: list[str] | None = None,
         trusted_commands: set[str] | None = None,
         deny_patterns: list[str] | None = None,
+        platform: str = "posix",
     ) -> None:
+        self.platform = platform
         self.inner = inner
         self.mode = mode
         self.extra_allowed = extra_allowed or []
@@ -61,7 +63,11 @@ class GuardedExecutor:
                     duration_s=0.0,
                 )
         if self.mode is SafetyMode.read and command not in self.trusted_commands:
-            ok, reason = classify_readonly(command, self.extra_allowed)
+            if self.platform == "windows":
+                ok = command in self.extra_allowed
+                reason = "Windows requires an exact trusted read command"
+            else:
+                ok, reason = classify_readonly(command, self.extra_allowed)
             if not ok:
                 now = datetime.now().astimezone().isoformat(timespec="seconds")
                 return CommandResult(

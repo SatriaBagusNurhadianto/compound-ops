@@ -22,6 +22,7 @@ from compoundops.models.manifest import (
     ResourcesSpec,
     ServiceSpec,
     TaskSpec,
+    target_platform,
 )
 
 
@@ -155,6 +156,16 @@ def _parse_project(raw: object, errors: list[str]) -> ProjectSpec:
                        team=team if isinstance(team, str) and team.strip() else None)
 
 
+def _parse_platform(label: str, body: dict, errors: list[str]) -> str | None:
+    if "platform" not in body:
+        return None
+    value = body["platform"]
+    if value not in ("windows", "posix"):
+        errors.append(f"{label}.platform: expected windows or posix")
+        return None
+    return value
+
+
 def _parse_environments(raw: object, errors: list[str]) -> dict[str, EnvironmentSpec]:
     if not isinstance(raw, dict) or not raw:
         errors.append("environments: required, at least one environment (e.g. dev)")
@@ -168,7 +179,7 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
             if key not in {"type", "protected", "host", "user", "port", "workdir",
                            "hosts", "env", "bastion", "connect_timeout",
                            "retries", "multiplex", "password_env",
-                           "two_person_approval"}:
+                           "two_person_approval", "platform"}:
                 errors.append(f"environments.{name}.{key}: unknown field")
         etype = body.get("type")
         if etype not in ENV_TYPES:
@@ -188,11 +199,12 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
                 for key in hbody:
                     if key not in {"host", "user", "port", "workdir", "env",
                                    "bastion", "connect_timeout", "retries",
-                                   "multiplex", "password_env"}:
+                                   "multiplex", "password_env", "platform"}:
                         errors.append(
                             f"environments.{name}.hosts.{role}.{key}: unknown field")
                 hosts[role] = HostSpec(
                     host=str(hbody["host"]),
+                    platform=_parse_platform(f"environments.{name}.hosts.{role}", hbody, errors),
                     user=hbody.get("user"),
                     port=int(hbody.get("port", 22)),
                     workdir=hbody.get("workdir"),
@@ -213,6 +225,7 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
         envs[name] = EnvironmentSpec(
             name=name,
             type=str(etype),
+            platform=_parse_platform(f"environments.{name}", body, errors),
             protected=protected,
             host=body.get("host"),
             user=body.get("user"),
@@ -232,6 +245,13 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
                 f"environments.{name}", body, errors, etype),
             two_person_approval=bool(body.get("two_person_approval", False)),
         )
+        if etype == "local":
+            native = target_platform(envs[name])
+            if envs[name].platform not in (None, native):
+                errors.append(f"environments.{name}.platform: local platform is {native}")
+            for role, host in hosts.items():
+                if host.platform not in (None, native):
+                    errors.append(f"environments.{name}.hosts.{role}.platform: local platform is {native}")
     return envs
 
 

@@ -19,7 +19,7 @@ from compoundops.executor.local import LocalExecutor
 from compoundops.executor.logging import LoggingExecutor
 from compoundops.executor.ssh import SSHExecutor
 from compoundops.health.checker import health_command
-from compoundops.models.manifest import EnvironmentSpec, HostSpec, Manifest
+from compoundops.models.manifest import EnvironmentSpec, HostSpec, Manifest, target_platform
 from compoundops.run.recorder import RunRecorder
 from compoundops.safety.baseline import load_baseline
 from compoundops.safety.policy import SafetyMode
@@ -76,6 +76,7 @@ def make_executor(env: EnvironmentSpec, host_role: str | None = None,
         return LocalExecutor(base_env=base_env or None,
                              workdir=str(project_root) if project_root else None)
     spec = resolve_ssh_knobs(env, resolve_host_spec(env, host_role))
+    spec.platform = target_platform(env, host_role)
     return SSHExecutor(spec, base_env=base_env or None)
 
 
@@ -115,6 +116,11 @@ def _wrap_run_executor(
 ) -> Executor:
     baseline = load_baseline()  # org-wide, projects can't loosen
     trusted = build_trusted_commands(manifest)
+    if target_platform(env, host_role) == "windows":
+        # POSIX probes and aliases have different semantics in PowerShell.
+        trusted = {dep.check for dep in manifest.dependencies if dep.check}
+        trusted.update(svc.health.command for svc in manifest.services.values()
+                       if svc.health and svc.health.type == "command" and svc.health.command)
     if baseline is not None:
         trusted |= set(baseline.read_only_extra)
     return GuardedExecutor(
@@ -123,6 +129,7 @@ def _wrap_run_executor(
             recorder),
         mode,
         extra_allowed=manifest.read_only_commands,
+        platform=target_platform(env, host_role),
         trusted_commands=trusted,
         deny_patterns=baseline.deny if baseline else None,
     )

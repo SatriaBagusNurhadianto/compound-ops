@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from compoundops.executor._proc import run_process
+from compoundops.executor.powershell import powershell_argv, powershell_input
 from compoundops.models.execution import CommandResult, ExecStatus
 from compoundops.models.manifest import HostSpec
 
@@ -50,6 +51,8 @@ def build_argv(
     effective_cwd = cwd or spec.workdir
     if effective_cwd:
         remote = f"cd {shlex.quote(effective_cwd)} && {remote}"
+    if spec.platform == "windows":
+        remote = " ".join(powershell_argv())
     target = f"{spec.user}@{spec.host}" if spec.user else spec.host
     argv = ["ssh"]
     if not spec.password_env:
@@ -156,12 +159,16 @@ class SSHExecutor:
                     "DISPLAY": os.environ.get("DISPLAY") or ":0",
                     "COMPOUNDOPS_SSH_PASSWORD": password,
                 }
+        inputs = {}
+        if self.spec.platform == "windows":
+            inputs["stdin"] = powershell_input(
+                command, cwd or self.spec.workdir, {**(self.base_env or {}), **(env or {})})
         attempts = 1 + max(0, self.spec.retries or 0)
         for attempt in range(attempts):
             if attempt:
                 time.sleep(0.3 * attempt)
             result = run_process(argv, command=command, host=self.host,
-                                 timeout=timeout, extra_env=extra_env)
+                                 timeout=timeout, extra_env=extra_env, **inputs)
             # Windows OpenSSH also reports connection errors as unsigned -1.
             if result.status is ExecStatus.failed and (
                 result.exit_code == 255 or
