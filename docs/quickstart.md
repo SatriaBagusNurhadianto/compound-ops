@@ -272,3 +272,20 @@ container / accelerator (GPU/NPU) diagnose facts, long-running build tasks
   [docs/experience-loop.md](experience-loop.md)
 - **中文文档**：[十分钟上手](quickstart-zh.md) · [使用与操作手册](manual-zh.md) ·
   [团队推广 checklist](adoption-checklist-zh.md) · [标杆案例模板](benchmark-case-template-zh.md)
+
+## Windows PowerShell
+
+With the CLI installed, open an empty directory in Windows PowerShell 5.1
+and run the following local check. The image-search demo above uses Bash.
+
+```powershell
+compoundops init --template empty
+compoundops validate
+compoundops inspect --env dev --json
+```
+
+Check OS, disk and memory in the output. The default template also probes
+sample services that may be absent. An inspect exit of 0 means collection
+finished. For Linux over SSH keep the default POSIX target, use OpenSSH keys
+and specify Linux paths. For a Windows SSH target set `platform: windows`
+on the environment or host role. See [target selection](architecture.md#windows-targets).

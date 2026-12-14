@@ -298,3 +298,53 @@ executor routing, the approval chain, the org experience library, the central
 safety baseline, the audit export, and vertical templates (iBMC provisioning,
 MySQL/PostgreSQL, AI services). The project was open-sourced in 2026-11 from a
 fresh, sanitized history.
+
+## Windows targets
+
+| Operator | Target | Shell and paths |
+| --- | --- | --- |
+| Windows | Linux SSH | Default POSIX shell and remote POSIX paths |
+| Windows | Local | Windows PowerShell 5.1 and local project root |
+| macOS or Linux | Windows SSH | Explicit PowerShell session and Windows paths |
+
+A local environment follows the operator OS. On SSH the optional
+`platform` is `posix` by default. Each host role can override its
+environment with `windows` or `posix`. Declare the target explicitly even
+when connecting from Windows. Facts, disks and dependencies run on the
+primary target. Service checks and log tails use the service's host role.
+
+```yaml
+environments:
+  test:
+    type: ssh
+    host: linux-primary
+    hosts:
+      win:
+        host: windows-app
+        platform: windows
+        workdir: 'C:\Project Files\app'
+services:
+  events:
+    host: win
+    health:
+      type: command
+      command: "if ((Get-Service -Name EventLog).Status -ne 'Running') { exit 1 }"
+    logs:
+      paths: ['logs\app.log']
+```
+
+Use a key with the system OpenSSH client. Windows operators omit ControlMaster
+and reject `password_env` before connecting. Windows targets require
+`powershell.exe` on PATH. SSH uses the default login shell to start it, so
+the target can keep cmd.exe as its default. No target-side CLI is needed.
+The Python runtime fact is optional. Process checks match a .NET regular
+expression against visible command lines, port checks connect to loopback,
+and file probes read the last 50 lines as UTF-8. Windows disk percentages
+refer to the local drive containing the specified path. Missing disk data
+or an unreadable log produces a warning in health or verify respectively.
+
+Choose commands for the target OS. Use PowerShell scripts in place of
+Bash wrappers for Windows projects. Existing experience preflights run
+verbatim on the primary target. Provide compatible checks before deploying.
+The PowerShell runner consumes stdin for its request, so interactive commands
+and commands that require piped input are unsupported.

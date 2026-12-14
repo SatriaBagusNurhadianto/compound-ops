@@ -251,3 +251,25 @@ token as a low-privilege credential:
 Earlier releases shipped a built-in repo-scoped token for zero-config
 feedback; that mechanism was removed when the project was open-sourced —
 nothing is sent unless you configure it.
+
+## Windows execution boundary
+
+POSIX program names and operators have different meanings in PowerShell.
+For Windows targets READ accepts exact generated probes, scoped dependency
+and health commands, generated log tails, and exact reviewed project or
+organization entries. A program name alone grants no additional arguments.
+The organization deny list still runs first, including for APPLY. Treat
+manifest commands and verified experience checks as reviewed executable code.
+PowerShell profiles are disabled. Approval gates are unchanged.
+
+The local and SSH launchers use a fixed PowerShell bootstrap. Only this
+constant is encoded in argv. Commands, paths and remote environment values
+travel as JSON on stdin. The bootstrap sets the working directory literally
+and applies environment values as data before invoking the reviewed command.
+Keep secrets in the operator environment and declare them for redaction.
+Avoid embedding secrets in command text. Windows operators use key-based
+SSH because the POSIX askpass helper relies on sh and Unix permissions.
+
+On Windows an apply lock checks its owner's process handle with SYNCHRONIZE
+access and a zero-time wait. Uncertain access preserves the lock. Sending
+signal zero on Windows can terminate a live process.

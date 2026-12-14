@@ -77,3 +77,37 @@ jobs:
           /tmp/smoke/bin/compoundops validate
           /tmp/smoke/bin/compoundops skill-install --target "$PWD/skills"
           test -f skills/compound-ops/SKILL.md
+
+  windows:
+    name: Windows PowerShell and wheel
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build and test Windows paths
+        run: |
+          python -m pip install build ".[dev]"
+          python -m build --wheel
+          python -m pytest -q tests/test_windows_operator.py tests/test_windows_executor.py tests/test_windows_probes.py
+      - name: Verify facts from an isolated wheel installation
+        shell: powershell
+        run: |
+          $wheel = (Get-ChildItem dist\*.whl).FullName
+          $dir = Join-Path $env:RUNNER_TEMP "Windows smoke [3]"
+          [IO.Directory]::CreateDirectory($dir) | Out-Null
+          Set-Location -LiteralPath $dir
+          python -m venv env
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$dir\env\Scripts;$env:PATH"
+          python -m pip install $wheel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          compoundops init --template default
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          compoundops validate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $out = compoundops inspect --json | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$out.ok -or $out.data.facts.os -notmatch 'Windows' -or
+              $null -eq $out.data.disk_percent -or $out.data.facts.memory -notmatch 'KiB' -or
+              $out.data.facts.runtime -notmatch 'Python') { throw "Missing Windows facts" }

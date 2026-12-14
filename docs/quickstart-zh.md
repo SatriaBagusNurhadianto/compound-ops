@@ -254,3 +254,19 @@ facts、长时建模任务（`verify: health`）与数据盘涨盘规则。该�
 - 安全模型（READ/PLAN/APPLY、生产审批门、脱敏）：[docs/security-model.md](security-model.md)
 - 架构与范围：[docs/architecture.md](architecture.md)
 - 经验闭环规范：[docs/experience-loop.md](experience-loop.md)
+
+## Windows PowerShell
+
+安装 CLI 后，在 Windows PowerShell 5.1 中打开空目录，执行以下本地检查。上面的
+image-search 示例依赖 Bash。
+
+```powershell
+compoundops init --template empty
+compoundops validate
+compoundops inspect --env dev --json
+```
+
+检查输出中的系统、磁盘和内存。默认模板还会检查示例服务，未安装时可能显示失败。
+inspect 退出码 0 代表采集流程完成。通过 SSH 管理 Linux 时，保留默认 POSIX 目标，
+使用 OpenSSH 密钥和 Linux 路径。Windows SSH 目标需在环境或主机角色上声明
+`platform: windows`，详见[手册](manual-zh.md#windows)。
