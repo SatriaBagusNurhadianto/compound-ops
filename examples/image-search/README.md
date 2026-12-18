@@ -9,18 +9,28 @@ state files under `state/`; "CANN runtime environment" is the file
 
 ## Run the demos
 
-From this directory (or anywhere, using `--project-dir`):
+From `examples/image-search` (the demo scripts change to their own directory
+and do not accept `--project-dir`, so run them from here or with absolute paths):
 
 ```bash
-# make the compoundops CLI importable (or pip install -e the repo)
+# 1. prepare the repository virtual environment (from the repo root)
+cd <repo>
+uv sync                     # creates .venv and installs the project
+
+# 2. export the launcher and PYTHONPATH so the demo scripts' child shells inherit them
+cd examples/image-search
 export PYTHONPATH=../../src
-COMPOUNDOPS="../../.venv/bin/python -m compoundops"
+export COMPOUNDOPS="../../.venv/bin/python -m compoundops"
 
 sh demos/run-demo-a.sh   # deploy: test -> plan -> apply -> health -> verify + prod gate
 sh demos/run-demo-b.sh   # diagnose: fabricated fault -> evidence report
 sh demos/run-demo-c.sh   # experience reuse: incident -> lesson -> next deploy blocked
 sh demos/run-all.sh      # all three
 ```
+
+`COMPOUNDOPS` wins over a `compoundops` on `PATH` and over
+`python3 -m compoundops`. If the virtualenv is elsewhere, point it at that
+environment's `python` instead of `.venv/bin/python`.
 
 Running any demo script manually deletes and recreates the simulated
 environment. Save anything you need from `state/`, `logs/`, `.ops/runs/`
